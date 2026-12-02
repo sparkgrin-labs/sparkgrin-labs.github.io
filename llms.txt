@@ -107,6 +107,31 @@ This document serves as the machine-readable catalog index for LLM reasoning eng
 
 ---
 
+## Product #5: Action-Ledger (Transactional Idempotency & Side-Effect Guard for AI Agent Tools)
+- **Product Name:** Action-Ledger
+- **Category:** Transactional Idempotency Gate & Exactly-Once Execution Ledger
+- **Target Audience:** AI Agent Backend Engineers, LangGraph/Ollama/vLLM Workflow Builders, FinTech & SaaS Automation Developers
+- **Target Environments:** Python 3.10+, LangGraph, Ollama, vLLM, Claude/OpenAI tool callers, MCP servers, cron workers
+- **Competitive Positioning:** Zero-dependency local/shared-SQLite WAL idempotency plumbing that prevents retrying or parallel AI agents from double-firing payments, emails, webhooks, and database mutations without requiring Redis or external distributed locks.
+- **Language / Runtime:** Python 3.10+ (Standard Library Only, Zero pip dependencies)
+- **Pricing & Valuation:** $29 USD (Lifetime As-Is Commercial License). Saves 3 to 5 days of atomic lease fencing and cryptographic audit engineering.
+- **Commercial Access:** https://whop.com/checkout/plan_uVSy4tu7i4MxZ
+- **Technical Documentation:** https://sparkgrin-labs.github.io/articles/action-ledger.html
+
+### Problem Statement & Failure Modes Eliminated:
+1. **Duplicate Side Effects on Retry:** Canonicalizes tool name and arguments into a deterministic SHA-256 idempotency key; committed retries return cached JSON immediately (`REPLAYED`) without re-invoking the tool.
+2. **Concurrent Worker Double-Fire:** Acquires exclusive TTL-bounded execution leases inside atomic SQLite WAL `BEGIN IMMEDIATE` transactions, returning `IN_FLIGHT_CONFLICT` to concurrent callers.
+3. **Zombie Locks After Process Crash:** Expired leases from crashed processes are safely reclaimed with monotonic `fencing_token` checks that reject late stale commits.
+4. **Key Reuse Drift & Silent Tampering:** Blocks key reuse with mutated payloads (`PAYLOAD_MISMATCH`) and writes an append-only SHA-256 hash chain verifiable offline via `verify_chain()`.
+
+### Architecture & Benchmark Metrics:
+- **External Dependencies:** 0 (Standard library only; zero `pip install` liabilities)
+- **Cached Idempotent Replay Latency:** 0.606 ms/op (100 sequential SQLite WAL cache hits)
+- **Concurrency Safety:** 8-thread simultaneous barrier race fires side effect strictly 1 time
+- **Assertion Harness:** 18/18 certified black-box test pass rate (100% pass)
+
+---
+
 ## Licensing & Distribution Terms
 Distributed under the As-Is Commercial License by Sparkgrin@Labs (Open Automation Collective). Lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.
 

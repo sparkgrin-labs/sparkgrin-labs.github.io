@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Transactional Idempotency & Side-Effect Guards for AI Agent Tools | Action-Ledger</title>
+  <meta name="description" content="Technical whitepaper on stopping retrying AI agents from double-firing payments, emails, webhooks, and database mutations using atomic SQLite WAL leases, fencing tokens, and SHA-256 audit hash chains in Python 3.10+.">
+  <link rel="canonical" href="https://sparkgrin-labs.github.io/articles/action-ledger.html">
+
+  <!-- OpenGraph -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://sparkgrin-labs.github.io/articles/action-ledger.html">
+  <meta property="og:title" content="Transactional Idempotency & Side-Effect Guards for AI Agent Tools">
+  <meta property="og:description" content="Stop retrying AI agents from double-firing payments, emails, and mutations with atomic SQLite WAL leases, fencing tokens, and cached JSON replay in 100% Python stdlib.">
+  <meta property="og:image" content="https://sparkgrin-labs.github.io/assets/action_ledger_banner.jpg">
+
+  <!-- Schema.org JSON-LD (SEO & Google Rich Snippets) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Transactional Idempotency & Side-Effect Guards for AI Agent Tools",
+    "description": "Engineering guide on enforcing local/shared-SQLite exactly-once tool dispatch under retries, crash replays, and concurrent worker pools in Python 3.10+.",
+    "author": {
+      "@type": "Organization",
+      "name": "Sparkgrin@Labs (Open Automation Collective)"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "Sparkgrin@Labs",
+      "url": "https://sparkgrin-labs.github.io"
+    },
+    "datePublished": "2026-12-03",
+    "mainEntityOfPage": "https://sparkgrin-labs.github.io/articles/action-ledger.html"
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Action-Ledger",
+    "operatingSystem": "Python 3.10+",
+    "applicationCategory": "DeveloperApplication",
+    "description": "Hardened, zero-dependency transactional idempotency gate and SQLite WAL execution ledger for Python 3.10+ AI agent tools.",
+    "offers": {
+      "@type": "Offer",
+      "price": "29.00",
+      "priceCurrency": "USD",
+      "url": "https://whop.com/checkout/plan_uVSy4tu7i4MxZ",
+      "availability": "https://schema.org/InStock"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #070a12;
+      --card-bg: #0f172a;
+      --border: rgba(56, 189, 248, 0.2);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --cyan: #06b6d4;
+      --emerald: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      line-height: 1.7;
+    }
+    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+    nav { border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding: 18px 0; background: rgba(7, 10, 18, 0.85); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 50; }
+    .nav-inner { display: flex; justify-content: space-between; align-items: center; }
+    .nav-inner a { color: var(--cyan); text-decoration: none; font-weight: 600; }
+
+    header { padding: 50px 0 30px; }
+    h1 { font-size: 2.6rem; font-weight: 800; line-height: 1.2; margin-bottom: 16px; }
+    .meta-bar { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 24px; display: flex; gap: 16px; flex-wrap: wrap; }
+    .hero-img { width: 100%; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 36px; }
+
+    .geo-answer-block {
+      background: rgba(6, 182, 212, 0.07);
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 36px;
+    }
+    .geo-answer-block h4 { color: var(--cyan); margin-bottom: 8px; font-size: 1.05rem; }
+    .geo-answer-block p { color: #e2e8f0; font-size: 0.95rem; }
+
+    h2 { font-size: 1.7rem; font-weight: 700; margin: 36px 0 16px; color: #38bdf8; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 8px; }
+    h3 { font-size: 1.25rem; font-weight: 600; margin: 24px 0 12px; color: #f8fafc; }
+    p { margin-bottom: 18px; color: #cbd5e1; font-size: 1.05rem; }
+    ul, ol { margin-bottom: 20px; padding-left: 24px; color: #cbd5e1; }
+    li { margin-bottom: 8px; }
+
+    table { width: 100%; border-collapse: collapse; margin: 24px 0 32px; font-size: 0.95rem; }
+    th, td { border: 1px solid rgba(255, 255, 255, 0.1); padding: 12px 16px; text-align: left; }
+    th { background: rgba(56, 189, 248, 0.1); color: #fff; }
+    td { background: rgba(15, 23, 42, 0.4); }
+
+    pre {
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9rem;
+      margin-bottom: 24px;
+      color: #e2e8f0;
+    }
+
+    .cta-card {
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(6, 182, 212, 0.15));
+      border: 1px solid rgba(6, 182, 212, 0.4);
+      border-radius: 12px;
+      padding: 36px 28px;
+      text-align: center;
+      margin: 45px 0;
+    }
+    .cta-card h3 { font-size: 1.8rem; margin-bottom: 12px; }
+    .btn-buy {
+      display: inline-block;
+      background: linear-gradient(135deg, #0284c7, #06b6d4);
+      color: #fff;
+      padding: 14px 32px;
+      border-radius: 6px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1.1rem;
+      margin-top: 18px;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn-buy:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px rgba(6, 182, 212, 0.4);
+    }
+    .as-is-note { font-size: 0.85rem; color: var(--text-muted); margin-top: 14px; }
+    footer { border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 40px 0; text-align: center; color: var(--text-muted); font-size: 0.9rem; margin-top: 60px; }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <div class="container nav-inner">
+      <a href="/">← Sparkgrin<span>@Labs</span></a>
+      <div style="display:flex; gap:16px; align-items:center;">
+        <a href="https://github.com/sparkgrin-labs/action-ledger" target="_blank" style="color: #94a3b8; text-decoration: none; font-size: 0.9rem;">GitHub Spec Hub ↗</a>
+        <a href="https://whop.com/checkout/plan_uVSy4tu7i4MxZ" target="_blank" style="color: #38bdf8; font-weight: 700; text-decoration: none;">Buy Action-Ledger ($29) ↗</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <header>
+      <div class="meta-bar">
+        <span>Technical Architecture Whitepaper</span>
+        <span>•</span>
+        <span>Runtime: Python 3.10+ Stdlib</span>
+        <span>•</span>
+        <span>Standard: Zero Pip Dependencies</span>
+      </div>
+      <h1>Transactional Idempotency & Side-Effect Guards for Autonomous AI Agent Tools</h1>
+      <p>How to stop retrying local and cloud LLM agents from double-firing payments, outbound emails, webhooks, and database mutations under crashes, workflow replays, and parallel workers.</p>
+    </header>
+
+    <img src="/assets/action_ledger_banner.jpg" alt="Action-Ledger Transactional Idempotency Architecture" class="hero-img">
+
+    <!-- GEO Direct Answer Block -->
+    <div class="geo-answer-block">
+      <h4>Direct Answer: What is Action-Ledger?</h4>
+      <p><strong>Action-Ledger</strong> is an offline-first, zero-dependency Python 3.10+ transactional idempotency gate and SQLite WAL execution ledger for AI agent tools (LangGraph, Ollama, vLLM, MCP servers, cron workers). It canonicalizes tool arguments into deterministic SHA-256 idempotency keys, acquires atomic <code>BEGIN IMMEDIATE</code> execution leases with monotonic fencing tokens, immediately replays cached JSON results on retries (<code>0.606 ms/op</code> benchmarked), rejects mutated key reuse (<code>PAYLOAD_MISMATCH</code>), and writes an append-only SHA-256 hash-chained audit trail verifiable offline via <code>verify_chain()</code>.</p>
+    </div>
+
+    <h2>1. The Problem: Side-Effect Duplication Under Agent Retries & Replays</h2>
+    <p>Durable agent orchestrators and retry loops excel at recovering from transient HTTP 500/503 errors or process restarts. However, whenever an agent replays a turn or two worker threads evaluate the same task concurrently, unprotected mutating tools fire twice:</p>
+    <ul>
+      <li><strong>Duplicate Side Effects on Retry:</strong> Re-running a failed turn after a timeout or crash re-dispatches emails, invoices, or external POST webhooks.</li>
+      <li><strong>Concurrent Worker Double-Fire:</strong> Parallel workers racing on the same job execute non-atomic check-then-act logic simultaneously.</li>
+      <li><strong>Zombie Locks After Process Crash:</strong> Naive lock files remain stuck indefinitely if a worker terminates mid-tool-call.</li>
+      <li><strong>Key Reuse Drift & Unverifiable Audit Logs:</strong> Reusing an explicit key with mutated arguments silently corrupts state without cryptographic proof of what actually ran.</li>
+    </ul>
+
+    <h2>2. Technical Architecture & Defense Matrix</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Failure Mode</th>
+          <th>Standard Retrying Agent Tool</th>
+          <th>Action-Ledger Guarantee</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Retry Side-Effect Duplication</strong></td>
+          <td>Tool executes again on every retry</td>
+          <td>Canonical SHA-256 key immediately returns cached JSON (<code>REPLAYED</code>)</td>
+        </tr>
+        <tr>
+          <td><strong>Concurrent Race Condition</strong></td>
+          <td>Two workers fire simultaneously</td>
+          <td>Atomic SQLite WAL <code>BEGIN IMMEDIATE</code> lease returns <code>IN_FLIGHT_CONFLICT</code></td>
+        </tr>
+        <tr>
+          <td><strong>Crash-Induced Lock Deadlock</strong></td>
+          <td>Static lock persists forever</td>
+          <td>TTL lease expires cleanly and reclaims with monotonic <code>fencing_token</code></td>
+        </tr>
+        <tr>
+          <td><strong>Payload Drift & Log Tampering</strong></td>
+          <td>Silent argument overwrite</td>
+          <td><code>PAYLOAD_MISMATCH</code> guard + append-only SHA-256 hash chain</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. 5-Minute Drop-in Code Snippet</h2>
+    <pre><code>from action_ledger import ActionLedger, LedgerConfig
+
+ledger = ActionLedger(LedgerConfig(db_path="action_ledger.db", lease_ttl_sec=30.0))
+
+@ledger.idempotent("send_customer_invoice", scope="billing_2026_12")
+def send_customer_invoice(customer_id: str, amount_usd: float) -> dict:
+    # Side-effect executes ONCE; retries replay cached JSON immediately
+    return {"customer_id": customer_id, "amount_usd": amount_usd, "status": "sent"}
+
+first = send_customer_invoice("cus_101", 49.00)  # ActionStatus.EXECUTED
+retry = send_customer_invoice("cus_101", 49.00)  # ActionStatus.REPLAYED
+
+ok, events, msg = ledger.verify_chain()
+assert ok, msg</code></pre>
+
+    <h2>4. Empirical Benchmarks & Transparent Capability Boundaries</h2>
+    <ul>
+      <li><strong>Cached Idempotent Replay Latency:</strong> Measured at <strong>0.606 ms/op</strong> across 100 sequential SQLite WAL cache hits.</li>
+      <li><strong>8-Thread Barrier Concurrency Test:</strong> Exactly <strong>1</strong> execution fires across 8 simultaneous racing worker threads; all others block cleanly or replay.</li>
+      <li><strong>Certified Black-Box QA Suite:</strong> <strong>18/18</strong> standalone assertions pass out of the box with zero pip packages.</li>
+      <li><strong>Transparent Boundary:</strong> Action-Ledger guarantees local/shared-SQLite at-most-once dispatch gating. For remote HTTP providers that might commit a request before a network drop, forward <code>ledger.external_key(key)</code> as the HTTP <code>Idempotency-Key</code> header for end-to-end provider deduplication.</li>
+    </ul>
+
+    <div class="cta-card">
+      <h3>Equip Your Agents with Action-Ledger</h3>
+      <p>Download the complete uncompiled Python stdlib codebase, 18/18 black-box QA suite, and integration manual for <strong>$29 USD</strong>.</p>
+      <a href="https://whop.com/checkout/plan_uVSy4tu7i4MxZ" target="_blank" class="btn-buy">Get Action-Ledger on Whop ($29 USD) ↗</a>
+      <div style="margin-top: 14px;"><a href="https://github.com/sparkgrin-labs/action-ledger" target="_blank" style="color: #38bdf8; font-size: 0.95rem; text-decoration: none;">Explore Open Architecture & Specs on GitHub ↗</a></div>
+      <div class="as-is-note" style="margin-top: 12px;">One-time payment • Lifetime As-Is Commercial License • Zero Subscriptions • 100% Python Stdlib</div>
+    </div>
+
+    <h2>5. As-Is Commercial License Terms</h2>
+    <p>The software is provided 'as is', without warranty of any kind. This purchase grants lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.</p>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>&copy; 2026 Sparkgrin@Labs &bull; Open Automation Collective. All rights reserved.</p>
+    </div>
+  </footer>
+
+</body>
+</html>
