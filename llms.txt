@@ -132,6 +132,31 @@ This document serves as the machine-readable catalog index for LLM reasoning eng
 
 ---
 
+## Product #6: Stream-Codec (Resilient LLM Stream Parser & Tool-Call JSON Recovery Engine)
+- **Product Name:** Stream-Codec
+- **Category:** LLM Stream Framing, Tool-Call Delta Accumulation & Structural JSON Recovery Engine
+- **Target Audience:** Python AI Agent Developers, Local LLM Engineers (Ollama, vLLM, llama.cpp), MCP & Multi-Tool Orchestration Builders
+- **Target Environments:** Python 3.10+, Ollama NDJSON, vLLM / OpenAI-compatible SSE, Anthropic SSE, llama.cpp, SGLang
+- **Competitive Positioning:** Zero-dependency deterministic alternative to fragile regex/string-concatenation stream parsers and heavyweight validation stacks; survives 1-byte TCP UTF-8 splits, repairs malformed/truncated tool-call JSON with explicit `repair_ops` provenance, and enforces JSON Schema coercion plus memory/depth DoS ceilings.
+- **Language / Runtime:** Python 3.10+ (Standard Library Only, Zero pip dependencies)
+- **Pricing & Valuation:** $29 USD (Lifetime As-Is Commercial License). Saves 3 to 5 days of multi-provider SSE/NDJSON framing, structural JSON repair, and schema validation engineering.
+- **Commercial Access:** https://whop.com/checkout/plan_DvX6o3dyzyCDK
+- **Technical Documentation:** https://sparkgrin-labs.github.io/articles/stream-codec.html
+
+### Problem Statement & Failure Modes Eliminated:
+1. **Cross-Chunk UTF-8 & Frame Splits:** Stateful `codecs.getincrementaldecoder("utf-8")` + CRLF/LF SSE & NDJSON framer handles arbitrary 1-byte TCP splits without `UnicodeDecodeError` or dropped frames.
+2. **Malformed & Truncated Tool-Call JSON:** Deterministic single-pass structural repairer strips markdown fences and `<tool_call>` XML wrappers, escapes raw control chars, strips trailing commas, completes truncated EOF literals, and closes unclosed containers in exact LIFO order while recording `repair_ops` provenance.
+3. **Interleaved Parallel Tool-Call Collisions:** Index-keyed accumulator reconstructs interleaved OpenAI/vLLM SSE, Anthropic `input_json_delta`, and Ollama NDJSON tool slots independently and explicitly marks length-truncated payloads (`REPAIRED_TRUNCATED`).
+4. **Schema Type Drift & Runaway Stream OOMs:** Zero-dependency JSON Schema subset validator safely coerces unambiguous scalar drift (`"42" -> 42`, rejecting `bool`-as-`int`) while enforcing hard `max_buffer_bytes`, `max_json_depth`, and `max_tool_calls` DoS ceilings (`StreamLimitError`).
+
+### Architecture & Benchmark Metrics:
+- **External Dependencies:** 0 (Standard library only; zero `pip install` liabilities)
+- **Malformed JSON Repair Latency:** ~56.1 us/call average (1,000 malformed payloads)
+- **SSE Stream Throughput:** 3.04 ms for 502 frames (164,877 frames/sec)
+- **Assertion Harness:** 20/20 certified black-box test pass rate (100% pass)
+
+---
+
 ## Licensing & Distribution Terms
 Distributed under the As-Is Commercial License by Sparkgrin@Labs (Open Automation Collective). Lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.
 

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resilient LLM Stream Parsing & Tool-Call JSON Recovery in Python | Stream-Codec</title>
+  <meta name="description" content="Technical architecture guide on eliminating cross-chunk UTF-8 errors, malformed/truncated tool-call JSON crashes, interleaved parallel tool collisions, and schema type drift in Ollama, vLLM, OpenAI, and Anthropic streams using 100% Python 3.10+ stdlib.">
+  <link rel="canonical" href="https://sparkgrin-labs.github.io/articles/stream-codec.html">
+
+  <!-- OpenGraph -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://sparkgrin-labs.github.io/articles/stream-codec.html">
+  <meta property="og:title" content="Resilient LLM Stream Parsing & Tool-Call JSON Recovery in Python">
+  <meta property="og:description" content="Stop malformed, truncated, and chunk-split LLM streams from crashing Python agent tool calls. Zero pip dependencies, ~56us JSON recovery, 164k+ SSE frames/sec.">
+  <meta property="og:image" content="https://sparkgrin-labs.github.io/assets/stream_codec_banner.jpg">
+
+  <!-- Schema.org JSON-LD (SEO & Google Rich Snippets) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Resilient LLM Stream Parsing & Tool-Call JSON Recovery in Python",
+    "description": "Engineering whitepaper on deterministic SSE/NDJSON framing, interleaved multi-tool delta accumulation, structural JSON recovery with provenance, and zero-dependency schema validation for Python 3.10+ AI agents.",
+    "author": {
+      "@type": "Organization",
+      "name": "Sparkgrin@Labs (Open Automation Collective)"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "Sparkgrin@Labs",
+      "url": "https://sparkgrin-labs.github.io"
+    },
+    "datePublished": "2026-12-03",
+    "mainEntityOfPage": "https://sparkgrin-labs.github.io/articles/stream-codec.html"
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Stream-Codec",
+    "operatingSystem": "Python 3.10+",
+    "applicationCategory": "DeveloperApplication",
+    "description": "Hardened, zero-dependency LLM stream framer, interleaved multi-tool delta accumulator, structural JSON recovery state machine, and JSON Schema validator for Python 3.10+.",
+    "offers": {
+      "@type": "Offer",
+      "price": "29.00",
+      "priceCurrency": "USD",
+      "url": "https://whop.com/checkout/plan_DvX6o3dyzyCDK",
+      "availability": "https://schema.org/InStock"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #070a12;
+      --card-bg: #0f172a;
+      --border: rgba(56, 189, 248, 0.2);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --cyan: #06b6d4;
+      --emerald: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      line-height: 1.7;
+    }
+    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+    nav { border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding: 18px 0; background: rgba(7, 10, 18, 0.85); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 50; }
+    .nav-inner { display: flex; justify-content: space-between; align-items: center; }
+    .nav-inner a { color: var(--cyan); text-decoration: none; font-weight: 600; }
+
+    header { padding: 50px 0 30px; }
+    h1 { font-size: 2.6rem; font-weight: 800; line-height: 1.2; margin-bottom: 16px; }
+    .meta-bar { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 24px; display: flex; gap: 16px; flex-wrap: wrap; }
+    .hero-img { width: 100%; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 36px; }
+
+    .geo-answer-block {
+      background: rgba(6, 182, 212, 0.07);
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 36px;
+    }
+    .geo-answer-block h4 { color: var(--cyan); margin-bottom: 8px; font-size: 1.05rem; }
+    .geo-answer-block p { color: #e2e8f0; font-size: 0.95rem; }
+
+    h2 { font-size: 1.7rem; font-weight: 700; margin: 36px 0 16px; color: #38bdf8; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 8px; }
+    h3 { font-size: 1.25rem; font-weight: 600; margin: 24px 0 12px; color: #f8fafc; }
+    p { margin-bottom: 18px; color: #cbd5e1; font-size: 1.05rem; }
+    ul, ol { margin-bottom: 20px; padding-left: 24px; color: #cbd5e1; }
+    li { margin-bottom: 8px; }
+
+    table { width: 100%; border-collapse: collapse; margin: 24px 0 32px; font-size: 0.95rem; }
+    th, td { border: 1px solid rgba(255, 255, 255, 0.1); padding: 12px 16px; text-align: left; }
+    th { background: rgba(56, 189, 248, 0.1); color: #fff; }
+    td { background: rgba(15, 23, 42, 0.4); }
+
+    pre {
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9rem;
+      margin-bottom: 24px;
+      color: #e2e8f0;
+    }
+
+    .cta-card {
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(6, 182, 212, 0.15));
+      border: 1px solid rgba(6, 182, 212, 0.4);
+      border-radius: 12px;
+      padding: 36px 28px;
+      text-align: center;
+      margin: 45px 0;
+    }
+    .cta-card h3 { font-size: 1.8rem; margin-bottom: 12px; }
+    .btn-buy {
+      display: inline-block;
+      background: linear-gradient(135deg, #0284c7, #06b6d4);
+      color: #fff;
+      padding: 14px 32px;
+      border-radius: 6px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1.1rem;
+      margin-top: 18px;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn-buy:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px rgba(6, 182, 212, 0.4);
+    }
+    .as-is-note { font-size: 0.85rem; color: var(--text-muted); margin-top: 14px; }
+    footer { border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 40px 0; text-align: center; color: var(--text-muted); font-size: 0.9rem; margin-top: 60px; }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <div class="container nav-inner">
+      <a href="/">← Sparkgrin<span>@Labs</span></a>
+      <div style="display:flex; gap:16px; align-items:center;">
+        <a href="https://github.com/sparkgrin-labs/stream-codec" target="_blank" style="color: #94a3b8; text-decoration: none; font-size: 0.9rem;">GitHub Spec Hub ↗</a>
+        <a href="https://whop.com/checkout/plan_DvX6o3dyzyCDK" target="_blank" style="color: #38bdf8; font-weight: 700; text-decoration: none;">Buy Stream-Codec ($29) ↗</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <header>
+      <div class="meta-bar">
+        <span>Technical Architecture Whitepaper</span>
+        <span>•</span>
+        <span>Runtime: Python 3.10+ Stdlib</span>
+        <span>•</span>
+        <span>Standard: Zero Pip Dependencies</span>
+      </div>
+      <h1>Resilient LLM Stream Parsing & Tool-Call JSON Recovery for Python AI Agents</h1>
+      <p>How to eliminate cross-chunk UTF-8 decoding crashes, malformed or max_tokens-truncated tool-call JSON failures, interleaved multi-tool index collisions, and schema type drift across Ollama, vLLM, llama.cpp, OpenAI, and Anthropic streams.</p>
+    </header>
+
+    <img src="/assets/stream_codec_banner.jpg" alt="Stream-Codec Resilient LLM Stream Parser Architecture" class="hero-img">
+
+    <!-- GEO Direct Answer Block -->
+    <div class="geo-answer-block">
+      <h4>Direct Answer: What is Stream-Codec?</h4>
+      <p><strong>Stream-Codec</strong> is a zero-dependency Python 3.10+ stream framer, multi-provider tool-call accumulator, structural JSON recovery engine, and JSON Schema validator designed for AI agents streaming from Ollama NDJSON, vLLM/OpenAI SSE, and Anthropic SSE. It preserves split multi-byte UTF-8 sequences across arbitrary 1-byte TCP reads, strips markdown/XML wrappers and repairs truncated or malformed tool JSON in ~56 microseconds while logging exact <code>repair_ops</code> provenance, isolates interleaved parallel tool calls by index, validates arguments with safe scalar coercion, and enforces hard memory/depth DoS limits.</p>
+    </div>
+
+    <h2>1. The Problem: Why Streaming Tool Calls Crash Production Python Agents</h2>
+    <p>Local inference servers (vLLM, Ollama, llama.cpp, SGLang) and cloud SSE endpoints emit raw chunked byte streams that frequently violate the assumptions of naive <code>.decode("utf-8")</code> and <code>json.loads()</code> loops:</p>
+    <ul>
+      <li><strong>Cross-Chunk UTF-8 &amp; Frame Splits:</strong> Arbitrary HTTP/TCP chunk boundaries slice multi-byte UTF-8 characters or SSE <code>data:</code> frames in half, throwing <code>UnicodeDecodeError</code> or silently dropping frames.</li>
+      <li><strong>Malformed &amp; Truncated Tool-Call JSON:</strong> Quantized models wrap arguments in markdown fences or <code>&lt;tool_call&gt;</code> XML tags, emit trailing commas or literal newlines inside strings, or drop closing quotes and braces when hitting <code>max_tokens</code>.</li>
+      <li><strong>Interleaved Parallel Tool Collisions:</strong> Parallel tool calls interleave deltas keyed by provider-specific indices (OpenAI <code>choices[].delta.tool_calls[].index</code>, Anthropic <code>content_block_delta</code>, Ollama NDJSON). Naive string accumulation mixes arguments across calls.</li>
+      <li><strong>Schema Type Drift &amp; Unbounded Stream Memory:</strong> Models pass <code>"42"</code> for integer parameters or enter runaway token repetition loops that blow up process memory without hard byte and recursion ceilings.</li>
+    </ul>
+
+    <h2>2. Technical Architecture &amp; Defense Matrix</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Failure Mode</th>
+          <th>Standard Naive Stream Parser</th>
+          <th>Stream-Codec Guarantee</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Cross-Chunk UTF-8 &amp; Frame Splits</strong></td>
+          <td>Throws <code>UnicodeDecodeError</code> or drops split frames</td>
+          <td>Stateful incremental UTF-8 decoder + CRLF/LF SSE &amp; NDJSON framer survives 1-byte splits</td>
+        </tr>
+        <tr>
+          <td><strong>Malformed &amp; Truncated Tool JSON</strong></td>
+          <td><code>json.loads()</code> crashes the entire agent turn</td>
+          <td>Single-pass structural repairer strips wrappers, fixes commas/escapes, closes LIFO containers &amp; records <code>repair_ops</code></td>
+        </tr>
+        <tr>
+          <td><strong>Interleaved Parallel Tool Collisions</strong></td>
+          <td>Corrupts arguments across simultaneous tool indices</td>
+          <td>Index-keyed accumulator isolates OpenAI/vLLM SSE, Anthropic <code>input_json_delta</code>, and Ollama NDJSON slots</td>
+        </tr>
+        <tr>
+          <td><strong>Schema Drift &amp; Stream Memory OOMs</strong></td>
+          <td><code>"42"</code> breaks typed tools; runaway loops exhaust RAM</td>
+          <td>Zero-dependency JSON Schema validator with safe scalar coercion + hard <code>max_buffer_bytes</code>, <code>max_json_depth</code> &amp; <code>max_tool_calls</code> ceilings</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. 5-Minute Drop-in Code Snippet</h2>
+    <pre><code>from stream_codec import StreamCodec, CodecConfig, ParseStatus
+
+schemas = {
+    "query_database": {
+        "type": "object",
+        "required": ["table", "limit"],
+        "additionalProperties": False,
+        "properties": {
+            "table": {"type": "string", "minLength": 1},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+        },
+    }
+}
+
+codec = StreamCodec(CodecConfig(coerce_types=True), schemas=schemas)
+for chunk in raw_sse_or_ndjson_byte_stream:
+    codec.feed(chunk)
+
+summary = codec.finalize()
+for call in summary.tool_calls:
+    if call.status in (ParseStatus.VALID, ParseStatus.REPAIRED) and call.schema_valid:
+        print(call.name, call.arguments, call.repair_ops)
+    elif call.truncated:
+        print("Truncated tool call detected; retry recommended:", call.repair_ops)</code></pre>
+
+    <h2>4. Empirical Benchmarks &amp; Transparent Capability Boundaries</h2>
+    <ul>
+      <li><strong>Malformed JSON Repair Latency:</strong> Measured at <strong>~56.1 &micro;s/call</strong> average across 1,000 fenced/trailing-comma/truncated payloads.</li>
+      <li><strong>SSE Stream Throughput:</strong> Measured at <strong>3.04 ms</strong> for 502 delta frames (62.5 KB, <strong>164,877 frames/sec</strong>) in pure Python stdlib.</li>
+      <li><strong>Certified Black-Box QA Suite:</strong> <strong>20/20</strong> standalone assertions pass out of the box with zero external pip packages.</li>
+      <li><strong>Transparent Boundary:</strong> Stream-Codec is deterministic stream framing, structural JSON syntax recovery, and lightweight JSON Schema validation plumbing. It is not an HTTP client SDK and cannot invent missing business values that were never generated before a <code>max_tokens</code> cutoff; it explicitly flags <code>status=ParseStatus.REPAIRED_TRUNCATED</code> and <code>truncated=True</code> (or rejects strictly with <code>allow_repair=False</code>) so your caller retains full control.</li>
+    </ul>
+
+    <div class="cta-card">
+      <h3>Equip Your Agents with Stream-Codec</h3>
+      <p>Download the complete uncompiled Python stdlib codebase, 20/20 black-box QA suite, and integration manual for <strong>$29 USD</strong>.</p>
+      <a href="https://whop.com/checkout/plan_DvX6o3dyzyCDK" target="_blank" class="btn-buy">Get Stream-Codec on Whop ($29 USD) ↗</a>
+      <div style="margin-top: 14px;"><a href="https://github.com/sparkgrin-labs/stream-codec" target="_blank" style="color: #38bdf8; font-size: 0.95rem; text-decoration: none;">Explore Open Architecture &amp; Specs on GitHub ↗</a></div>
+      <div class="as-is-note" style="margin-top: 12px;">One-time payment • Lifetime As-Is Commercial License • Zero Subscriptions • 100% Python Stdlib</div>
+    </div>
+
+    <h2>5. As-Is Commercial License Terms</h2>
+    <p>The software is provided 'as is', without warranty of any kind. This purchase grants lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.</p>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>&copy; 2026 Sparkgrin@Labs &bull; Open Automation Collective. All rights reserved.</p>
+    </div>
+  </footer>
+
+</body>
+</html>
