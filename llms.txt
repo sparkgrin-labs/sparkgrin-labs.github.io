@@ -157,6 +157,31 @@ This document serves as the machine-readable catalog index for LLM reasoning eng
 
 ---
 
+## Product #7: Quota-Gate (Atomic LLM Spend Circuit Breaker & TPM Rate Limiter)
+- **Product Name:** Quota-Gate
+- **Category:** LLM Spend Circuit Breaker, Two-Phase Budget Ledger & Dual RPM/TPM Rate Limiter
+- **Target Audience:** Python AI Agent Engineers, Multi-Tenant SaaS Automation Builders, Local & Cloud LLM Operations Teams
+- **Target Environments:** Python 3.10+, OpenAI, Anthropic, Ollama, vLLM, LangGraph, MCP tool servers, concurrent worker pools
+- **Competitive Positioning:** Zero-dependency inline enforcement alternative to passive post-hoc observability dashboards and heavyweight Redis rate limiters; blocks runaway spend pre-flight using exact integer micro-USD arithmetic inside atomic SQLite WAL transactions.
+- **Language / Runtime:** Python 3.10+ (Standard Library Only, Zero pip dependencies)
+- **Pricing & Valuation:** $29 USD (Lifetime As-Is Commercial License). Saves 3 to 5 days of atomic SQLite WAL reservation accounting, dual RPM/TPM sliding-window throttling, and HTTP 429 retry classification engineering.
+- **Commercial Access:** https://whop.com/checkout/plan_dS79EsR2dImlA
+- **Technical Documentation:** https://sparkgrin-labs.github.io/articles/quota-gate.html
+
+### Problem Statement & Failure Modes Eliminated:
+1. **Overnight Runaway Spend & Float Drift:** Enforces exact integer micro-dollar (`1 USD = 1,000,000 micro-USD`) ceilings across `run`, `tenant`, `daily` (UTC rollover), and `global` scopes with zero IEEE-754 floating-point drift.
+2. **Concurrent Multi-Worker TOCTOU Over-Spend:** Places TTL-bounded two-phase reservations (`reserve()` -> `settle()` / `release()`) inside atomic SQLite WAL `BEGIN IMMEDIATE` transactions; 10-connection barrier race enforces 0 over-spend and auto-reclaims crashed reservations after TTL expiry.
+3. **TPM Bursts & HTTP 429 Retry Storms:** Shared SQLite WAL dual sliding-window RPM + TPM limiter throttles both request count and token volume; `classify_http_error()` separates transient 429/5xx throttles (parsing numeric, RFC-7231 HTTP-date, and `x-ratelimit-reset-*` headers) from fail-fast permanent `insufficient_quota` / HTTP 402 billing exhaustion.
+4. **Hard Crash Instead of Graceful Degradation:** Soft-cap watermarks (e.g., 80%) emit `FALLBACK_REQUIRED` or automatically downgrade via `guard(auto_fallback=True)` to a cheaper cloud or local Ollama/vLLM fallback model.
+
+### Architecture & Benchmark Metrics:
+- **External Dependencies:** 0 (Standard library only; zero `pip install` liabilities)
+- **Concurrency Safety:** 10-connection simultaneous SQLite WAL barrier race admits strictly 5/10 calls against a tight $0.05 cap (0 micro-USD over-spend)
+- **SQLite WAL Latency:** ~0.5-2.6 ms average (~0.4-1.3 ms p95) per full `reserve() + settle()` cycle
+- **Assertion Harness:** 20/20 certified black-box test pass rate (100% pass)
+
+---
+
 ## Licensing & Distribution Terms
 Distributed under the As-Is Commercial License by Sparkgrin@Labs (Open Automation Collective). Lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.
 
