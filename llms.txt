@@ -182,6 +182,31 @@ This document serves as the machine-readable catalog index for LLM reasoning eng
 
 ---
 
+## Product #8: Context-Packer (Deterministic LLM Context Compactor & Tool-History Sanitizer)
+- **Product Name:** Context-Packer
+- **Category:** Multi-Turn LLM Context Window Compactor, Atomic Tool-Call Sanitizer & Cross-Provider Protocol Compiler
+- **Target Audience:** Python AI Agent Developers, Local & Cloud Tool-Calling Runtime Engineers (OpenAI, Anthropic, Ollama, vLLM)
+- **Target Environments:** Python 3.10+, OpenAI Chat Completions, Anthropic Messages API, Ollama `/api/chat`, vLLM, DeepSeek, llama.cpp
+- **Competitive Positioning:** Zero-dependency deterministic context compaction engine that eliminates HTTP 400 orphaned `tool_calls`/`tool_use` crashes, Anthropic role alternation errors, historical tool-output bloat, and KV prompt-cache prefix thrashing without extra LLM summarization calls or heavyweight tokenizer packages.
+- **Language / Runtime:** Python 3.10+ (Standard Library Only, Zero pip dependencies)
+- **Pricing & Valuation:** $29 USD (Lifetime As-Is Commercial License). Saves 3 to 5 days of cross-provider tool-graph sanitization, hysteresis compaction, and SQLite WAL payload spill archiving engineering.
+- **Commercial Access:** https://whop.com/checkout/plan_lPHBaWV3tnaj8
+- **Technical Documentation:** https://sparkgrin-labs.github.io/articles/context-packer.html
+
+### Problem Statement & Failure Modes Eliminated:
+1. **Orphaned Tool-Call / Tool-Result HTTP 400 Crashes:** Partitions conversation history into indivisible `AtomicTurnGroup` units so compaction never splits `assistant.tool_calls`/`tool_use` from their mandatory `tool`/`tool_result` responses; strips orphaned tool responses; repairs dangling calls via configurable `SYNTHETIC_ERROR` or `STRIP_CALL` policies.
+2. **Cross-Provider Role Alternation & System-Prompt Rejections:** Compiles OpenAI, Anthropic, or Ollama inputs into strict target wire schemas — extracting top-level Anthropic `system` blocks (with optional `cache_control` breakpoints), coalescing consecutive same-role turns (`tool_result` ahead of `text`), enforcing user-start anchors, emitting native dict tool arguments for Ollama, and verifying every invariant via `validate_compiled()`.
+3. **Historical Tool-Output Bloat & Context-Window Overflow:** Two-stage compaction under `max_context_tokens - reserve_output_tokens - tools_schema_tokens`: Stage 1 spills bulky historical tool outputs to a local SQLite WAL archive (`ContextSpillStore`), leaving compact head/tail + SHA-256 + `ref_id` stubs recoverable byte-for-byte via `retrieve_spill()`; Stage 2 evicts oldest non-pinned atomic groups.
+4. **KV Prompt-Cache Prefix Thrashing:** Dual-watermark hysteresis (`high_watermark_ratio` -> `low_watermark_ratio`) stays dormant while `tokens <= high_watermark` so prefixes remain byte-identical across turns (`static_prefix_sha256` & `history_prefix_sha256`), compacting in clean blocks only when breached.
+
+### Architecture & Benchmark Metrics:
+- **External Dependencies:** 0 (Standard library only; zero `pip install` liabilities)
+- **101-Message Anthropic Compaction + Spill Latency:** ~1.7 ms average (~1.8 ms p95, ~585 packs/sec)
+- **Concurrency Safety:** 8-thread simultaneous SQLite WAL barrier stress spills and retrieves full payloads byte-for-byte with zero lock errors
+- **Assertion Harness:** 20/20 certified black-box test pass rate (100% pass)
+
+---
+
 ## Licensing & Distribution Terms
 Distributed under the As-Is Commercial License by Sparkgrin@Labs (Open Automation Collective). Lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.
 

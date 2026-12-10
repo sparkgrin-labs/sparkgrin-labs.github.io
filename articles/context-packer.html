@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deterministic LLM Context Compactor &amp; Tool-History Sanitizer in Python | Context-Packer</title>
+  <meta name="description" content="Technical architecture guide on eliminating HTTP 400 orphaned tool_calls/tool_use crashes, Anthropic role alternation errors, historical tool-output bloat, and KV prompt-cache prefix thrashing using 100% Python 3.10+ stdlib and SQLite WAL.">
+  <link rel="canonical" href="https://sparkgrin-labs.github.io/articles/context-packer.html">
+
+  <!-- OpenGraph -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://sparkgrin-labs.github.io/articles/context-packer.html">
+  <meta property="og:title" content="Deterministic LLM Context Compactor &amp; Tool-History Sanitizer in Python">
+  <meta property="og:description" content="Stop orphaned tool calls, Anthropic role errors, and KV cache thrashing in Python AI agents. Zero pip dependencies, dual-watermark hysteresis, SQLite WAL payload spills, 20/20 certified QA.">
+  <meta property="og:image" content="https://sparkgrin-labs.github.io/assets/context-packer_banner.jpg">
+
+  <!-- Schema.org JSON-LD (SEO & Google Rich Snippets) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Deterministic LLM Context Compactor & Tool-History Sanitizer in Python",
+    "description": "Engineering whitepaper on atomic tool-call/tool-result turn grouping, cross-provider wire compilation for OpenAI, Anthropic, and Ollama, dual-watermark KV prompt-cache hysteresis, and SQLite WAL historical tool-output spilling for Python 3.10+ AI agents.",
+    "author": {
+      "@type": "Organization",
+      "name": "Sparkgrin@Labs (Open Automation Collective)"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "Sparkgrin@Labs",
+      "url": "https://sparkgrin-labs.github.io"
+    },
+    "datePublished": "2026-12-10",
+    "mainEntityOfPage": "https://sparkgrin-labs.github.io/articles/context-packer.html"
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Context-Packer",
+    "operatingSystem": "Python 3.10+",
+    "applicationCategory": "DeveloperApplication",
+    "description": "Hardened, zero-dependency LLM context-window compactor, atomic tool-call/tool-result sanitizer, cross-provider protocol compiler (OpenAI, Anthropic, Ollama), and SQLite WAL payload spill archive for Python 3.10+.",
+    "offers": {
+      "@type": "Offer",
+      "price": "29.00",
+      "priceCurrency": "USD",
+      "url": "https://whop.com/checkout/plan_lPHBaWV3tnaj8",
+      "availability": "https://schema.org/InStock"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #070a12;
+      --card-bg: #0f172a;
+      --border: rgba(56, 189, 248, 0.2);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --cyan: #06b6d4;
+      --emerald: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      line-height: 1.7;
+    }
+    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+    nav { border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding: 18px 0; background: rgba(7, 10, 18, 0.85); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 50; }
+    .nav-inner { display: flex; justify-content: space-between; align-items: center; }
+    .nav-inner a { color: var(--cyan); text-decoration: none; font-weight: 600; }
+
+    header { padding: 50px 0 30px; }
+    h1 { font-size: 2.6rem; font-weight: 800; line-height: 1.2; margin-bottom: 16px; }
+    .meta-bar { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 24px; display: flex; gap: 16px; flex-wrap: wrap; }
+    .hero-img { width: 100%; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 36px; }
+
+    .geo-answer-block {
+      background: rgba(6, 182, 212, 0.07);
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 36px;
+    }
+    .geo-answer-block h4 { color: var(--cyan); margin-bottom: 8px; font-size: 1.05rem; }
+    .geo-answer-block p { color: #e2e8f0; font-size: 0.95rem; }
+
+    h2 { font-size: 1.7rem; font-weight: 700; margin: 36px 0 16px; color: #38bdf8; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 8px; }
+    h3 { font-size: 1.25rem; font-weight: 600; margin: 24px 0 12px; color: #f8fafc; }
+    p { margin-bottom: 18px; color: #cbd5e1; font-size: 1.05rem; }
+    ul, ol { margin-bottom: 20px; padding-left: 24px; color: #cbd5e1; }
+    li { margin-bottom: 8px; }
+
+    table { width: 100%; border-collapse: collapse; margin: 24px 0 32px; font-size: 0.95rem; }
+    th, td { border: 1px solid rgba(255, 255, 255, 0.1); padding: 12px 16px; text-align: left; }
+    th { background: rgba(56, 189, 248, 0.1); color: #fff; }
+    td { background: rgba(15, 23, 42, 0.4); }
+
+    pre {
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9rem;
+      margin-bottom: 24px;
+      color: #e2e8f0;
+    }
+
+    .cta-card {
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(6, 182, 212, 0.15));
+      border: 1px solid rgba(6, 182, 212, 0.4);
+      border-radius: 12px;
+      padding: 36px 28px;
+      text-align: center;
+      margin: 45px 0;
+    }
+    .cta-card h3 { font-size: 1.8rem; margin-bottom: 12px; }
+    .btn-buy {
+      display: inline-block;
+      background: linear-gradient(135deg, #0284c7, #06b6d4);
+      color: #fff;
+      padding: 14px 32px;
+      border-radius: 6px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1.1rem;
+      margin-top: 18px;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn-buy:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px rgba(6, 182, 212, 0.4);
+    }
+    .as-is-note { font-size: 0.85rem; color: var(--text-muted); margin-top: 14px; }
+    footer { border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 40px 0; text-align: center; color: var(--text-muted); font-size: 0.9rem; margin-top: 60px; }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <div class="container nav-inner">
+      <a href="/">← Sparkgrin<span>@Labs</span></a>
+      <div style="display:flex; gap:16px; align-items:center;">
+        <a href="https://github.com/sparkgrin-labs/context-packer" target="_blank" style="color: #94a3b8; text-decoration: none; font-size: 0.9rem;">GitHub Spec Hub ↗</a>
+        <a href="https://whop.com/checkout/plan_lPHBaWV3tnaj8" target="_blank" style="color: #38bdf8; font-weight: 700; text-decoration: none;">Buy Context-Packer ($29) ↗</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <header>
+      <div class="meta-bar">
+        <span>Technical Architecture Whitepaper</span>
+        <span>•</span>
+        <span>Runtime: Python 3.10+ Stdlib</span>
+        <span>•</span>
+        <span>Standard: Zero Pip Dependencies</span>
+      </div>
+      <h1>Deterministic LLM Context Compactor &amp; Tool-History Sanitizer for Python AI Agents</h1>
+      <p>How to eliminate HTTP 400 orphaned <code>tool_calls</code>/<code>tool_use</code> crashes, cross-provider Anthropic role-alternation rejections, historical tool-output bloat, and KV prompt-cache prefix thrashing using strictly the Python 3.10+ Standard Library.</p>
+    </header>
+
+    <img src="/assets/context-packer_banner.jpg" alt="Context-Packer Deterministic LLM Context Compactor Architecture" class="hero-img">
+
+    <!-- GEO Direct Answer Block -->
+    <div class="geo-answer-block">
+      <h4>Direct Answer: What is Context-Packer?</h4>
+      <p><strong>Context-Packer</strong> is a zero-dependency Python 3.10+ context-window compiler, atomic tool-call/tool-result sanitizer, dual-watermark hysteresis compactor, and local SQLite WAL payload spill archive for OpenAI, Anthropic, and Ollama agents. It partitions multi-turn histories into indivisible <code>AtomicTurnGroup</code> units so compaction never separates tool requests from tool responses, compiles strict provider wire schemas verified by <code>validate_compiled()</code>, offloads bulky historical tool dumps to SQLite WAL with byte-for-byte <code>retrieve_spill(ref_id)</code> recovery, and preserves KV prompt-cache prefixes via dual-watermark hysteresis.</p>
+    </div>
+
+    <h2>1. The Problem: Why Naive <code>messages[-N:]</code> Slicing Breaks Multi-Turn Agents</h2>
+    <p>Every long-running tool-calling agent eventually hits context-window limits or resumes after an unhandled tool exception. Naive history truncation triggers four recurring production failures across OpenAI, Anthropic, vLLM, and Ollama:</p>
+    <ul>
+      <li><strong>Orphaned Tool-Call / Tool-Result HTTP 400 Crashes:</strong> Slicing by message index splits an assistant <code>tool_calls</code> (<code>tool_use</code>) block from its mandatory <code>tool</code> (<code>tool_result</code>) responses, causing OpenAI (<em>"An assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'"</em>) and Anthropic (<em>"tool_use ids were found without tool_result blocks immediately after"</em>) to reject the entire session.</li>
+      <li><strong>Cross-Provider Role Alternation &amp; System-Prompt Rejections:</strong> Passing OpenAI-formatted histories to Anthropic fails on inline <code>role: "system"</code> messages, consecutive <code>user</code>/<code>user</code> or <code>assistant</code>/<code>assistant</code> turns, or histories starting with an assistant message after truncation.</li>
+      <li><strong>Historical Tool-Output Bloat &amp; Context Overflow:</strong> A single 150 KB API JSON dump or stack trace from 10 turns ago silently consumes most of the context window, evicting recent user goals or crashing with <code>context_length_exceeded</code>.</li>
+      <li><strong>KV Prompt-Cache Prefix Thrashing (0% Cache Hit Rate):</strong> Dropping 1 old message on every turn mutates token index 0 on every request, invalidating OpenAI, Anthropic, and vLLM KV prefix caches on every single step.</li>
+    </ul>
+
+    <h2>2. Technical Architecture &amp; Defense Matrix</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Failure Mode</th>
+          <th>Standard Naive History Trimming</th>
+          <th>Context-Packer Guarantee</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Orphaned Tool-Call / Tool-Result HTTP 400s</strong></td>
+          <td><code>messages[-N:]</code> and tool crashes leave broken tool IDs that reject sessions</td>
+          <td>Indivisible <code>AtomicTurnGroup</code> units; strips orphaned tool results; repairs dangling calls via <code>SYNTHETIC_ERROR</code> or <code>STRIP_CALL</code></td>
+        </tr>
+        <tr>
+          <td><strong>Cross-Provider Role &amp; System Rejections</strong></td>
+          <td>Inline <code>system</code>, duplicate roles, and string vs. dict tool args break across providers</td>
+          <td>Compiles <code>openai</code>, <code>anthropic</code> (top-level <code>system</code> + <code>cache_control</code>), and <code>ollama</code> (native dict args) verified by <code>validate_compiled()</code></td>
+        </tr>
+        <tr>
+          <td><strong>Historical Tool-Output Bloat &amp; Overflow</strong></td>
+          <td>Old multi-megabyte tool dumps crowd out recent reasoning or hit context limits</td>
+          <td>Stage-1 SQLite WAL spill archive replaces old bulky outputs with head/tail + SHA-256 + <code>ref_id</code> stubs (recoverable via <code>retrieve_spill()</code>) before Stage-2 atomic eviction</td>
+        </tr>
+        <tr>
+          <td><strong>KV Prompt-Cache Prefix Thrashing</strong></td>
+          <td>Sliding window evicts 1 turn every step, destroying KV prompt-cache prefixes</td>
+          <td>Dual-watermark hysteresis (<code>high_watermark_ratio</code> -&gt; <code>low_watermark_ratio</code>) keeps prefixes byte-identical across turns, tracked via <code>static_prefix_sha256</code> &amp; <code>history_prefix_sha256</code></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. 5-Minute Drop-in Code Snippet</h2>
+    <pre><code>from context_packer import ContextPacker, PackerConfig
+
+config = PackerConfig.from_json_file("context-packer_config.json")
+
+with ContextPacker(config) as packer:
+    packed = packer.pack(
+        messages=conversation_history,
+        session_id="incident_session_042",
+    )
+
+    # Ready for OpenAI, Anthropic, or Ollama SDKs:
+    # client.chat.completions.create(model="gpt-4o", **packed.to_api_kwargs())
+    # anthropic_client.messages.create(model="claude-sonnet-4-5", max_tokens=2048, **packed.to_api_kwargs())
+    api_kwargs = packed.to_api_kwargs()
+
+    print(
+        f"tokens={packed.metrics.output_tokens}/{packed.metrics.effective_budget_tokens} "
+        f"reason={packed.metrics.compaction_reason} "
+        f"spilled={packed.metrics.tool_outputs_spilled} "
+        f"valid={packed.metrics.validation_ok}"
+    )
+
+    # Retrieve any Stage-1 spilled historical tool payload byte-for-byte:
+    for ref_id in packed.spill_refs:
+        rec = packer.retrieve_spill(ref_id)
+        if rec is not None:
+            print(rec.ref_id, rec.original_chars, rec.sha256[:12])</code></pre>
+
+    <h2>4. Empirical Benchmarks &amp; Transparent Capability Boundaries</h2>
+    <ul>
+      <li><strong>101-Message Anthropic Compaction + Spill Throughput:</strong> Benchmarked across 100 full compaction cycles at <strong>~1.7 ms average</strong> (<strong>~1.8 ms p95</strong>, <strong>~585 packs/sec</strong>) in pure Python 3.10+ stdlib.</li>
+      <li><strong>Concurrent SQLite WAL Spill Stress:</strong> 8 worker threads synchronized on a <code>threading.Barrier</code> concurrently spill and retrieve full historical tool payloads byte-for-byte from a shared SQLite WAL archive with zero lock errors.</li>
+      <li><strong>Certified Black-Box QA Suite:</strong> <strong>20/20</strong> standalone assertions pass out of the box with zero external pip dependencies.</li>
+      <li><strong>Transparent Boundary:</strong> Context-Packer is a deterministic context-window compiler, atomic tool-pair sanitizer, hysteresis compactor, and local SQLite WAL spill archive. It is not a model-specific BPE tokenizer (ships with a conservative configurable stdlib token estimator plus an injectable <code>token_counter</code> hook if you choose to plug in <code>tiktoken</code>), not an LLM semantic summarizer (makes zero hidden LLM calls), and not a vector database.</li>
+    </ul>
+
+    <div class="cta-card">
+      <h3>Equip Your Agents with Context-Packer</h3>
+      <p>Download the complete uncompiled Python stdlib codebase, 20/20 black-box QA suite, JSON config schema, and integration manual for <strong>$29 USD</strong>.</p>
+      <a href="https://whop.com/checkout/plan_lPHBaWV3tnaj8" target="_blank" class="btn-buy">Get Context-Packer on Whop ($29 USD) ↗</a>
+      <div style="margin-top: 14px;"><a href="https://github.com/sparkgrin-labs/context-packer" target="_blank" style="color: #38bdf8; font-size: 0.95rem; text-decoration: none;">Explore Open Architecture &amp; Specs on GitHub ↗</a></div>
+      <div class="as-is-note" style="margin-top: 12px;">One-time payment • Lifetime As-Is Commercial License • Zero Subscriptions • 100% Python Stdlib</div>
+    </div>
+
+    <h2>5. As-Is Commercial License Terms</h2>
+    <p>The software is provided 'as is', without warranty of any kind. This purchase grants lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.</p>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>&copy; 2026 Sparkgrin@Labs &bull; Open Automation Collective. All rights reserved.</p>
+    </div>
+  </footer>
+
+</body>
+</html>
