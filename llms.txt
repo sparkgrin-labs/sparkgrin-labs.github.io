@@ -207,6 +207,32 @@ This document serves as the machine-readable catalog index for LLM reasoning eng
 
 ---
 
+## Product #9: Patch-Guard (Atomic Code-Patch Engine & Multi-File Rollback Guard)
+- **Product Name:** Patch-Guard
+- **Category:** Transactional AI Coding Agent Patch Engine, Pre-Commit Syntax Gate & SQLite WAL Multi-File Rollback Guard
+- **Target Audience:** AI Coding Agent Engineers, MCP File-Edit Server Builders, SWE-Bench & Local Refactoring Loop Developers
+- **Target Environments:** Python 3.10+, Claude/OpenAI/Ollama/vLLM coding loops, MCP file servers, local Linux/macOS/Windows repositories
+- **Competitive Positioning:** Zero-dependency deterministic transactional filesystem mutation layer that eliminates stale unified-diff failures, silent duplicate fuzzy edits, half-applied multi-file syntax corruption, TOCTOU overwrites, and workspace path escapes without external VCS hooks or pip dependencies.
+- **Language / Runtime:** Python 3.10+ (Standard Library Only, Zero pip dependencies)
+- **Pricing & Valuation:** $29 USD (Lifetime As-Is Commercial License). Saves 3 to 5 days of multi-tier diff matching, AST pre-commit validation, TOCTOU locking, and SQLite WAL rollback journaling engineering.
+- **Commercial Access:** https://whop.com/checkout/plan_yv2PxX3RZqAYj
+- **Technical Documentation:** https://sparkgrin-labs.github.io/articles/patch-guard.html
+
+### Problem Statement & Failure Modes Eliminated:
+1. **Stale Diffs, Whitespace Drift & Silent Duplicate Edits:** Parses both Unified Diffs (even with stale hunk line numbers/counts) and `SEARCH/REPLACE` blocks through a 4-tier matcher (`EXACT_AT_HINT` -> `EXACT_UNIQUE` -> `WHITESPACE_NORMALIZED` -> `INDENT_SHIFTED`) that preserves relative indentation and strictly rejects ambiguous duplicate matches (`REJECTED_AMBIGUOUS_MATCH`) with exact 1-based `candidate_lines`.
+2. **Partial Multi-File Corruption & Broken Syntax Commits:** Stages all edits in memory, validates Python (`ast.parse`) and JSON (`json.loads`) plus pluggable custom validators and blast-radius caps before disk I/O, writes atomically via `tempfile` + `os.replace()`, auto-reverses on mid-batch OS write errors (`ROLLED_BACK_ON_ERROR`), and supports post-commit `rollback(tx_id)` from SQLite WAL pre-images.
+3. **TOCTOU Concurrent File Clobbering:** Enforces SHA-256 optimistic concurrency (`snapshot_hash()` / `expected_sha256`) re-verified inside a SQLite WAL `BEGIN IMMEDIATE` write lock (`REJECTED_STALE_FILE`).
+4. **Workspace Escape, Secret Overwrites & Binary/Encoding Destruction:** Enforces canonical workspace jailing across every path ancestor (blocking `../` and symlinks pointing outside root), protected glob deny-lists (`.git/**`, `.env*`, `*.pem`, journal DB), NUL-byte / non-UTF-8 rejection, and byte-exact CRLF + UTF-8 BOM preservation.
+
+### Architecture & Benchmark Metrics:
+- **External Dependencies:** 0 (Standard library only; zero `pip install` liabilities)
+- **Dry-Run Validation Latency (n=200):** ~0.5 ms average (~0.6 ms p95)
+- **2-File Atomic SQLite WAL Commit + AST/JSON Check (n=100, Windows NTFS):** ~15.9 ms average (~27.7 ms p95, ~63 tx/sec)
+- **Concurrency Safety:** 8-thread simultaneous barrier race commits strictly 1/8 winner and cleanly rejects 7/8 with `REJECTED_STALE_FILE`
+- **Assertion Harness:** 20/20 certified black-box test pass rate (100% pass)
+
+---
+
 ## Licensing & Distribution Terms
 Distributed under the As-Is Commercial License by Sparkgrin@Labs (Open Automation Collective). Lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.
 
