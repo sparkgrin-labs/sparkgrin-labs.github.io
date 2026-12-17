@@ -233,6 +233,32 @@ This document serves as the machine-readable catalog index for LLM reasoning eng
 
 ---
 
+## Product #10: Egress-Warden (SSRF-Safe HTTP Fetcher & DNS-Pinned Firewall for AI Agents)
+- **Product Name:** Egress-Warden
+- **Category:** AI Agent Outbound HTTP Egress Firewall, DNS-Pinned Transport & Streaming DoS Guard
+- **Target Audience:** AI Agent Security Engineers, MCP Web-Fetch Server Builders, Autonomous Research & RAG Pipeline Developers
+- **Target Environments:** Python 3.10+, Claude/OpenAI/Ollama/vLLM tool-calling loops, MCP servers, local & cloud Linux/macOS/Windows hosts
+- **Competitive Positioning:** Zero-dependency deterministic outbound HTTP/HTTPS client and SSRF firewall that eliminates cloud metadata (169.254.169.254) leaks, DNS rebinding TOCTOU races, multi-hop redirect bypasses, gzip decompression bombs, and Slowloris trickle hangs without `requests`, `httpx`, `urllib3`, or `beautifulsoup4`.
+- **Language / Runtime:** Python 3.10+ (Standard Library Only, Zero pip dependencies)
+- **Pricing & Valuation:** $29 USD (Lifetime As-Is Commercial License). Saves 3 to 5 days of DNS-pinned TLS socket transport, obfuscated IPv4/IPv6 unwrapping, redirect firewalling, and streaming DoS guard engineering.
+- **Commercial Access:** https://whop.com/checkout/plan_XJBc1Zmd001Hx
+- **Technical Documentation:** https://sparkgrin-labs.github.io/articles/egress-warden.html
+
+### Problem Statement & Failure Modes Eliminated:
+1. **Direct & Obfuscated SSRF (IMDS, LAN, Alternate IP Encodings):** Rejects non-HTTP schemes (`file://`, `gopher://`, `ftp://`), URL userinfo/CRLF injection, POSIX `inet_aton` obfuscated IPv4 (`0x7f000001`, `2130706433`, `0177.0.0.1`, `127.1`), embedded IPv6 tunnels (`[::ffff:127.0.0.1]`, NAT64 `64:ff9b::/96`, 6to4, Teredo, IPv4-compat), and all private/loopback/CGNAT/link-local/IMDS ranges and metadata hostnames.
+2. **DNS Rebinding TOCTOU Double-Lookup Race:** Resolves DNS strictly once per hop, rejects mixed public+private DNS responses (`reject_mixed_dns=True`), and connects TCP sockets directly to the validated pinned IP via `_PinnedHTTPConnection` / `_PinnedHTTPSConnection` while preserving authentic TLS SNI & X.509 certificate hostname verification.
+3. **Multi-Hop Redirect Chain SSRF & Cross-Origin Credential Leakage:** Disables auto-redirects and enforces a bounded manual hop-by-hop loop (`max_redirects`, `REDIRECT_LOOP` cycle detection) that re-validates every hop and strips `Authorization`, `Cookie`, `Proxy-Authorization`, `X-Api-Key`, and `X-Auth-Token` whenever a redirect crosses origin boundaries.
+4. **Gzip/Deflate Decompression Bombs, Slowloris Trickles & Binary Floods:** Enforces pre-body `Content-Type` allowlists, single-recv `HTTPResponse.read1()` streaming under hard `total_timeout_sec` wall-clock deadlines, `max_wire_bytes` and chunk-level `zlib.decompressobj().decompress(chunk, max_length)` ceilings, deterministic stdlib HTML-to-clean-text extraction, and thread-safe SQLite WAL audit logging.
+
+### Architecture & Benchmark Metrics:
+- **External Dependencies:** 0 (Standard library only; zero `pip install` liabilities)
+- **URL / Obfuscated IP / SSRF Policy Validation (n=2,000):** ~22 us average (~45,400+ checks/sec)
+- **Pinned HTTP Fetch + SQLite WAL Audit (n=100, Windows NTFS):** ~6.2 ms average (~16.9 ms p95, ~160+ req/sec)
+- **Concurrency Safety:** 8-thread simultaneous SQLite WAL barrier stress logs 40/40 mixed allowed/blocked requests cleanly with zero lock errors
+- **Assertion Harness:** 20/20 certified offline black-box test pass rate (100% pass)
+
+---
+
 ## Licensing & Distribution Terms
 Distributed under the As-Is Commercial License by Sparkgrin@Labs (Open Automation Collective). Lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.
 

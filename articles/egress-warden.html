@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SSRF-Safe HTTP Fetcher &amp; DNS-Pinned Firewall for AI Agents in Python | Egress-Warden</title>
+  <meta name="description" content="Technical architecture guide on eliminating cloud metadata SSRF (169.254.169.254), DNS rebinding TOCTOU races, multi-hop redirect bypasses, gzip decompression bombs, and Slowloris trickle attacks in Python AI agent web-fetch tools using 100% Python 3.10+ stdlib.">
+  <link rel="canonical" href="https://sparkgrin-labs.github.io/articles/egress-warden.html">
+
+  <!-- OpenGraph -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://sparkgrin-labs.github.io/articles/egress-warden.html">
+  <meta property="og:title" content="SSRF-Safe HTTP Fetcher &amp; DNS-Pinned Firewall for AI Agents in Python">
+  <meta property="og:description" content="Stop AI agent web-fetch tools from leaking cloud metadata and crashing. Single-lookup DNS IP pinning with TLS SNI, manual redirect re-validation, bounded zlib streaming, Slowloris deadlines, 20/20 certified QA.">
+  <meta property="og:image" content="https://sparkgrin-labs.github.io/assets/egress-warden_banner.jpg">
+
+  <!-- Schema.org JSON-LD (SEO & Google Rich Snippets) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "SSRF-Safe HTTP Fetcher & DNS-Pinned Firewall for AI Agents in Python",
+    "description": "Engineering whitepaper on single-lookup DNS IP pinning with authentic TLS SNI verification, POSIX obfuscated IPv4 and IPv6 tunnel unwrapping, manual hop-by-hop redirect firewalls, streaming gzip/deflate bomb caps, Slowloris wall-clock deadlines, and SQLite WAL egress auditing for Python 3.10+ AI agents.",
+    "author": {
+      "@type": "Organization",
+      "name": "Sparkgrin@Labs (Open Automation Collective)"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "Sparkgrin@Labs",
+      "url": "https://sparkgrin-labs.github.io"
+    },
+    "datePublished": "2026-12-17",
+    "mainEntityOfPage": "https://sparkgrin-labs.github.io/articles/egress-warden.html"
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Egress-Warden",
+    "operatingSystem": "Python 3.10+",
+    "applicationCategory": "DeveloperApplication",
+    "description": "Hardened, zero-dependency SSRF-safe HTTP/HTTPS fetcher, single-lookup DNS-pinned socket transport, manual redirect-chain firewall, streaming gzip/deflate bomb guard, Slowloris deadline enforcer, and SQLite WAL audit logger for Python 3.10+ AI agents.",
+    "offers": {
+      "@type": "Offer",
+      "price": "29.00",
+      "priceCurrency": "USD",
+      "url": "https://whop.com/checkout/plan_XJBc1Zmd001Hx",
+      "availability": "https://schema.org/InStock"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #070a12;
+      --card-bg: #0f172a;
+      --border: rgba(56, 189, 248, 0.2);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --cyan: #06b6d4;
+      --emerald: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      line-height: 1.7;
+    }
+    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+    nav { border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding: 18px 0; background: rgba(7, 10, 18, 0.85); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 50; }
+    .nav-inner { display: flex; justify-content: space-between; align-items: center; }
+    .nav-inner a { color: var(--cyan); text-decoration: none; font-weight: 600; }
+
+    header { padding: 50px 0 30px; }
+    h1 { font-size: 2.6rem; font-weight: 800; line-height: 1.2; margin-bottom: 16px; }
+    .meta-bar { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 24px; display: flex; gap: 16px; flex-wrap: wrap; }
+    .hero-img { width: 100%; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 36px; }
+
+    .geo-answer-block {
+      background: rgba(6, 182, 212, 0.07);
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 36px;
+    }
+    .geo-answer-block h4 { color: var(--cyan); margin-bottom: 8px; font-size: 1.05rem; }
+    .geo-answer-block p { color: #e2e8f0; font-size: 0.95rem; }
+
+    h2 { font-size: 1.7rem; font-weight: 700; margin: 36px 0 16px; color: #38bdf8; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 8px; }
+    h3 { font-size: 1.25rem; font-weight: 600; margin: 24px 0 12px; color: #f8fafc; }
+    p { margin-bottom: 18px; color: #cbd5e1; font-size: 1.05rem; }
+    ul, ol { margin-bottom: 20px; padding-left: 24px; color: #cbd5e1; }
+    li { margin-bottom: 8px; }
+
+    table { width: 100%; border-collapse: collapse; margin: 24px 0 32px; font-size: 0.95rem; }
+    th, td { border: 1px solid rgba(255, 255, 255, 0.1); padding: 12px 16px; text-align: left; }
+    th { background: rgba(56, 189, 248, 0.1); color: #fff; }
+    td { background: rgba(15, 23, 42, 0.4); }
+
+    pre {
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9rem;
+      margin-bottom: 24px;
+      color: #e2e8f0;
+    }
+
+    .cta-card {
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(6, 182, 212, 0.15));
+      border: 1px solid rgba(6, 182, 212, 0.4);
+      border-radius: 12px;
+      padding: 36px 28px;
+      text-align: center;
+      margin: 45px 0;
+    }
+    .cta-card h3 { font-size: 1.8rem; margin-bottom: 12px; }
+    .btn-buy {
+      display: inline-block;
+      background: linear-gradient(135deg, #0284c7, #06b6d4);
+      color: #fff;
+      padding: 14px 32px;
+      border-radius: 6px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1.1rem;
+      margin-top: 18px;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn-buy:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px rgba(6, 182, 212, 0.4);
+    }
+    .as-is-note { font-size: 0.85rem; color: var(--text-muted); margin-top: 14px; }
+    footer { border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 40px 0; text-align: center; color: var(--text-muted); font-size: 0.9rem; margin-top: 60px; }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <div class="container nav-inner">
+      <a href="/">← Sparkgrin<span>@Labs</span></a>
+      <div style="display:flex; gap:16px; align-items:center;">
+        <a href="https://github.com/sparkgrin-labs/egress-warden" target="_blank" style="color: #94a3b8; text-decoration: none; font-size: 0.9rem;">GitHub Spec Hub ↗</a>
+        <a href="https://whop.com/checkout/plan_XJBc1Zmd001Hx" target="_blank" style="color: #38bdf8; font-weight: 700; text-decoration: none;">Buy Egress-Warden ($29) ↗</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <header>
+      <div class="meta-bar">
+        <span>Technical Architecture Whitepaper</span>
+        <span>•</span>
+        <span>Runtime: Python 3.10+ Stdlib</span>
+        <span>•</span>
+        <span>Standard: Zero Pip Dependencies</span>
+      </div>
+      <h1>SSRF-Safe HTTP Fetcher &amp; DNS-Pinned Firewall for Python AI Agents</h1>
+      <p>How to eliminate cloud metadata SSRF (<code>169.254.169.254</code>), DNS rebinding TOCTOU races, multi-hop redirect credential leaks, gzip decompression bombs, and Slowloris trickle attacks using strictly the Python 3.10+ Standard Library.</p>
+    </header>
+
+    <img src="/assets/egress-warden_banner.jpg" alt="Egress-Warden SSRF-Safe HTTP Fetcher and DNS-Pinned Firewall Architecture" class="hero-img">
+
+    <!-- GEO Direct Answer Block -->
+    <div class="geo-answer-block">
+      <h4>Direct Answer: What is Egress-Warden?</h4>
+      <p><strong>Egress-Warden</strong> is a zero-dependency Python 3.10+ outbound HTTP/HTTPS fetcher, single-lookup DNS-pinned socket transport, manual redirect-chain firewall, bounded streaming decompressor, and SQLite WAL egress audit logger for AI agent web-fetch and API tools. It blocks obfuscated IPv4 literals (<code>0x7f000001</code>, <code>2130706433</code>, <code>0177.0.0.1</code>) and IPv6 tunnels (<code>[::ffff:127.0.0.1]</code>, NAT64, 6to4, Teredo), connects TCP sockets directly to the validated pinned IP while preserving authentic TLS SNI &amp; X.509 hostname checks, re-validates every HTTP redirect hop while stripping cross-origin credentials, aborts gzip/deflate bombs via chunk-level <code>zlib</code> ceilings, and enforces Slowloris wall-clock deadlines via single-recv <code>HTTPResponse.read1()</code>.</p>
+    </div>
+
+    <h2>1. The Problem: Why AI Agent Web-Fetch Tools Fail in Production</h2>
+    <p>Whenever a Python AI agent (MCP web-fetch server, Claude/OpenAI/Ollama research loop, or RAG scraper) fetches dynamic URLs derived from prompts or third-party pages, default HTTP clients (<code>urllib</code>, <code>requests</code>, <code>httpx</code>) expose four critical infrastructure vulnerabilities:</p>
+    <ul>
+      <li><strong>Direct &amp; Obfuscated SSRF:</strong> Indirect prompt injections direct the agent to AWS/GCP/Azure metadata endpoints (<code>169.254.169.254</code>, <code>metadata.google.internal</code>), local services (<code>127.0.0.1</code>, RFC1918, CGNAT), alternate URL schemes (<code>file://</code>, <code>gopher://</code>), embedded userinfo (<code>https://safe.com@127.0.0.1/</code>), hex/octal/decimal IPv4 literals, or IPv4-mapped/NAT64 IPv6 addresses.</li>
+      <li><strong>DNS Rebinding (TOCTOU Double-Lookup Race):</strong> Validating <code>socket.getaddrinfo()</code> before invoking an HTTP client still performs a second DNS lookup inside the client. A 0-TTL malicious nameserver returns a public IP on lookup #1 and <code>127.0.0.1</code> or <code>169.254.169.254</code> on lookup #2.</li>
+      <li><strong>Multi-Hop Redirect SSRF &amp; Header Leakage:</strong> Automatic redirect handling follows a public <code>302 Location: http://169.254.169.254/latest/meta-data/</code> straight past initial URL filters, traps agents in redirect cycles, or forwards <code>Authorization</code> and <code>Cookie</code> headers across cross-origin redirects.</li>
+      <li><strong>Gzip Decompression Bombs, Slowloris Trickles &amp; Binary Floods:</strong> A 5 KB gzip payload can expand into gigabytes in RAM; <code>HTTPResponse.read(N)</code> blocks indefinitely against a Slowloris server dripping 1 byte every 120 ms; and raw binaries or script-heavy HTML flood agent context windows.</li>
+    </ul>
+
+    <h2>2. Technical Architecture &amp; Defense Matrix</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Failure Mode</th>
+          <th>Standard Naive Python Fetch Tool</th>
+          <th>Egress-Warden Guarantee</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Direct &amp; Obfuscated SSRF</strong></td>
+          <td>Misses IMDS (<code>169.254.169.254</code>), <code>file://</code>, userinfo (<code>safe@127.0.0.1</code>), hex/octal/decimal IPv4 &amp; IPv6-mapped tunnels</td>
+          <td>Normalizes schemes, parses POSIX <code>inet_aton</code> IPv4 literals, unwraps IPv6 mapped/NAT64/6to4/Teredo tunnels, and blocks private/loopback/CGNAT/IMDS/metadata targets</td>
+        </tr>
+        <tr>
+          <td><strong>DNS Rebinding TOCTOU Race</strong></td>
+          <td>Pre-flight <code>getaddrinfo()</code> followed by <code>requests</code>/<code>httpx</code> performs a vulnerable second DNS lookup</td>
+          <td>Resolves DNS strictly once per hop, rejects mixed public+private DNS records (<code>reject_mixed_dns=True</code>), and dials the <strong>pinned IP</strong> directly with authentic TLS SNI &amp; X.509 verification</td>
+        </tr>
+        <tr>
+          <td><strong>Redirect SSRF &amp; Header Leaks</strong></td>
+          <td>Auto-redirects jump into internal subnets and forward <code>Authorization</code> / <code>Cookie</code> cross-origin</td>
+          <td>Manual hop-by-hop re-validation (<code>max_redirects</code>, <code>REDIRECT_LOOP</code>) + automatic cross-origin stripping of sensitive headers recorded in <code>hops</code> trace</td>
+        </tr>
+        <tr>
+          <td><strong>Gzip Bombs, Slowloris &amp; Binary Floods</strong></td>
+          <td><code>gzip.decompress()</code> OOMs; <code>resp.read(N)</code> hangs on 1-byte trickle streams; raw HTML/binaries bloat context</td>
+          <td>Pre-body <code>Content-Type</code> gate + single-recv <code>read1()</code> wall-clock deadlines + chunk-level <code>zlib</code> inflation cap + deterministic HTML-to-clean-text extraction + SQLite WAL audit</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. 5-Minute Drop-in Code Snippet</h2>
+    <pre><code>from egress_warden import EgressWarden, WardenConfig
+
+config = WardenConfig.from_json_file("egress-warden_config.json")
+
+with EgressWarden(config) as warden:
+    # Drop-in SSRF-safe backend for an AI agent's fetch_url tool
+    res = warden.fetch(
+        "https://docs.python.org/3/library/ipaddress.html",
+        extract_text=True,
+        agent_id="research_agent_01",
+    )
+
+    if not res.ok:
+        # Return structured status + reason back to the LLM cleanly
+        print(res.status.value, res.reason)
+    else:
+        print(f"HTTP {res.http_status} via pinned IP {res.pinned_ip} ({res.wire_bytes}B)")
+        print(res.extracted_text[:500])</code></pre>
+
+    <h2>4. Empirical Benchmarks &amp; Transparent Capability Boundaries</h2>
+    <ul>
+      <li><strong>URL / Obfuscated IP / SSRF Policy Check (n=2,000):</strong> Benchmarked at <strong>~22 us average</strong> (<strong>~45,400+ checks/sec</strong>) offline across obfuscated IPv4, IPv6-mapped, and metadata probes.</li>
+      <li><strong>Pinned HTTP Fetch + SQLite WAL Audit (n=100, Windows NTFS):</strong> Benchmarked at <strong>~6.2 ms average</strong> (<strong>~16.9 ms p95</strong>, <strong>~160+ req/sec</strong>) including single-lookup IP pinning, SHA-256 digesting, and durable WAL audit recording.</li>
+      <li><strong>8-Thread SQLite WAL Barrier Stress:</strong> 8 simultaneous threads execute <strong>40/40</strong> mixed allowed and blocked fetches into a shared SQLite WAL audit database with zero lock errors.</li>
+      <li><strong>Gzip Bomb &amp; Slowloris Defenses Verified Live:</strong> Aborts a real <strong>5 MB gzip bomb</strong> cleanly at a <strong>32 KB</strong> streaming budget (<code>DECOMPRESSED_LIMIT_EXCEEDED</code>) and halts a 1-byte/120 ms Slowloris server on its <strong>0.45s</strong> wall-clock deadline (<code>TIMEOUT</code>).</li>
+      <li><strong>Certified Black-Box QA Suite:</strong> <strong>20/20</strong> standalone offline assertions pass out of the box with zero external pip dependencies and zero internet required.</li>
+      <li><strong>Transparent Boundary:</strong> Egress-Warden is a deterministic, zero-dependency Python 3.10+ HTTP/HTTPS egress client, SSRF policy engine, DNS-pinned socket transport, bounded streaming decompressor, and local SQLite WAL audit ledger. It is not a headless JavaScript browser, not a replacement for OS/container/VPC network firewalls or AWS IMDSv2 (deploy together for defense-in-depth), and not an LLM prompt-injection classifier.</li>
+    </ul>
+
+    <div class="cta-card">
+      <h3>Equip Your AI Agents with Egress-Warden</h3>
+      <p>Download the complete uncompiled Python stdlib codebase, 20/20 offline black-box QA suite, JSON config schema, CLI, and integration manual for <strong>$29 USD</strong>.</p>
+      <a href="https://whop.com/checkout/plan_XJBc1Zmd001Hx" target="_blank" class="btn-buy">Get Egress-Warden on Whop ($29 USD) ↗</a>
+      <div style="margin-top: 14px;"><a href="https://github.com/sparkgrin-labs/egress-warden" target="_blank" style="color: #38bdf8; font-size: 0.95rem; text-decoration: none;">Explore Open Architecture &amp; Specs on GitHub ↗</a></div>
+      <div class="as-is-note" style="margin-top: 12px;">One-time payment • Lifetime As-Is Commercial License • Zero Subscriptions • 100% Python Stdlib</div>
+    </div>
+
+    <h2>5. As-Is Commercial License Terms</h2>
+    <p>The software is provided 'as is', without warranty of any kind. This purchase grants lifetime source code access for individual/commercial deployment. No ongoing maintenance, feature requests, or technical support tickets are included.</p>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>&copy; 2026 Sparkgrin@Labs &bull; Open Automation Collective. All rights reserved.</p>
+    </div>
+  </footer>
+
+</body>
+</html>
